@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:#000}#stage{width:1280px;height:720px;overflow:hidden}</style>
+</head><body><div id="stage"></div>
+<script>
+const W = 1280, H = 720;
+const FONT = "DejaVu Sans, Liberation Sans, sans-serif";
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = x => { x = clamp(x); return x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+const back = x => { x = clamp(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function txt(x, y, s, size = 24, fill = '#fff', weight = 400, anchor = 'start', extra = '') {
+  return `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" fill="${fill}" font-weight="${weight}" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
+}
+function wrap(s, n) {
+  const L = []; let c = '';
+  for (const w of s.split(' ')) { if ((c + ' ' + w).trim().length > n && c) { L.push(c.trim()); c = w; } else c += ' ' + w; }
+  if (c.trim()) L.push(c.trim()); return L;
+}
+function mtext(x, y, s, size, fill, weight, anchor, n, lh) {
+  return wrap(s, n).map((l, i) => txt(x, y + i * lh, l, size, fill, weight, anchor)).join('');
+}
+
+/* ---------- characters ---------- */
+const C = {
+  beaver:   { fur: '#8b5a2b', collar: 'blue',  name: 'Kunduz Kerem',  role: 'Makine Operatörü',          desc: 'Tezgâhı çalıştırır, parçaları işler.' },
+  ant:      { fur: '#b23a3a', collar: 'blue',  name: 'Karınca Kader', role: 'Montaj Hattı İşçisi',       desc: 'Parçaları hatta tek tek birleştirir.' },
+  bear:     { fur: '#6b4423', collar: 'blue',  name: 'Ayı Bora',      role: 'Bakım Teknisyeni',          desc: 'Arızaları giderir, makineleri bakımda tutar.' },
+  elephant: { fur: '#9aa3ad', collar: 'blue',  name: 'Fil Filiz',     role: 'Depo ve Forklift Operatörü', desc: 'Malzemeyi hatta taşır, sevkiyatı hazırlar.' },
+  owl:      { fur: '#a0743c', collar: 'white', tie: '#8e44ad', blazer: '#5b4636', name: 'Baykuş Bilge', role: 'Üretim Planlama Mühendisi', desc: 'Ne, ne zaman, kaç adet üretileceğini planlar.' },
+  fox:      { fur: '#e07a2e', collar: 'white', tie: '#16a085', blazer: '#2c3e66', name: 'Tilki Tuna',   role: 'Kalite Mühendisi',          desc: 'Ürünü ölçer, hataların kök nedenini arar.' },
+  penguin:  { fur: '#23272e', collar: 'white', tie: '#e67e22', blazer: '#2e6f5e', hat: 'white', name: 'Penguen Pelin', role: 'İş Sağlığı ve Güvenliği Uzmanı', desc: 'Güvenlik kurallarını sahada denetler.' },
+  lion:     { fur: '#e8b04a', collar: 'white', tie: '#c0392b', blazer: '#1f2a44', name: 'Aslan Aras',   role: 'Fabrika Müdürü',            desc: 'Hedefleri koyar, kaynakları dağıtır.' },
+};
+
+function eye(x, y, r, t, ph, tired, fur) {
+  if (((t + ph) % 4.3) < 0.13) return `<path d="M${x - r} ${y} Q${x} ${y + r * .7} ${x + r} ${y}" stroke="#1b1b1b" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  let s = `<circle cx="${x}" cy="${y}" r="${r}" fill="#1b1b1b"/><circle cx="${x + r * .35}" cy="${y - r * .35}" r="${r * .35}" fill="#fff"/>`;
+  if (tired) s += `<rect x="${x - r - 1}" y="${y - r - 1}" width="${2 * r + 2}" height="${r + 1.5}" fill="${fur}"/>`;
+  return s;
+}
+function mouth(x, y, w, mood, t) {
+  if (mood === 'tired') { const o = 0.5 + 0.5 * Math.abs(Math.sin(t * 1.6)); return `<ellipse cx="${x}" cy="${y + 3}" rx="${w * .6}" ry="${w * .9 * o}" fill="#3a1d12"/>`; }
+  if (mood === 'worried') return `<path d="M${x - w} ${y + 4} Q${x} ${y - 4} ${x + w} ${y + 4}" stroke="#2b1a10" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  if (mood === 'alert') return `<ellipse cx="${x}" cy="${y + 2}" rx="${w * .45}" ry="${w * .6}" fill="#3a1d12"/>`;
+  return `<path d="M${x - w} ${y - 2} Q${x} ${y + 8} ${x + w} ${y - 2}" stroke="#2b1a10" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+}
+const circ = (x, y, r, f, ex = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${ex}/>`;
+const ell = (x, y, rx, ry, f, ex = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" ${ex}/>`;
+
+function head(k, mood, t, ph) {
+  const f = C[k].fur, tired = mood === 'tired'; let s = '';
+  const E = (x, y, r) => eye(x, y, r, t, ph, tired, f);
+  switch (k) {
+    case 'beaver':
+      s += circ(-30, -28, 11, f) + circ(30, -28, 11, f) + circ(-30, -28, 5, '#5e3a19') + circ(30, -28, 5, '#5e3a19');
+      s += circ(0, 0, 40, f) + ell(0, 14, 24, 17, '#c89a6a') + E(-15, -8, 5) + E(15, -8, 5) + ell(0, 6, 9, 6, '#2b1a10');
+      s += tired ? mouth(0, 20, 9, mood, t) : `<rect x="-8" y="16" width="16" height="13" rx="2" fill="#fff" stroke="#d8d0c0"/><line x1="0" y1="16" x2="0" y2="29" stroke="#d8d0c0"/>`;
+      if (mood === 'worried') s += `<path d="M-22 -20 L-9 -16 M22 -20 L9 -16" stroke="#3b2410" stroke-width="3" stroke-linecap="round"/>`;
+      break;
+    case 'ant':
+      s += `<path d="M-12 -32 Q-22 -60 -34 -78" stroke="#5a1f1f" stroke-width="4" fill="none" stroke-linecap="round"/>` + circ(-34, -78, 6, '#5a1f1f');
+      s += `<path d="M12 -32 Q22 -60 34 -78" stroke="#5a1f1f" stroke-width="4" fill="none" stroke-linecap="round"/>` + circ(34, -78, 6, '#5a1f1f');
+      s += ell(0, 0, 37, 40, f) + ell(-14, -6, 11, 13, '#fff') + ell(14, -6, 11, 13, '#fff') + E(-13, -4, 6) + E(15, -4, 6);
+      s += circ(-24, 12, 6, '#e8848a', 'opacity=".6"') + circ(24, 12, 6, '#e8848a', 'opacity=".6"') + mouth(0, 22, 9, mood, t);
+      break;
+    case 'bear':
+      s += circ(-30, -30, 14, f) + circ(30, -30, 14, f) + circ(-30, -30, 7, '#c9a27a') + circ(30, -30, 7, '#c9a27a');
+      s += circ(0, 0, 40, f) + ell(0, 14, 21, 16, '#c9a27a') + E(-15, -8, 5) + E(15, -8, 5) + ell(0, 7, 9, 6, '#2b1a10') + mouth(0, 20, 8, mood, t);
+      break;
+    case 'elephant':
+      s += ell(-46, 2, 26, 34, '#8a939d') + ell(-46, 4, 17, 24, '#e3b5bd') + ell(46, 2, 26, 34, '#8a939d') + ell(46, 4, 17, 24, '#e3b5bd');
+      s += circ(0, 0, 38, f) + E(-13, -8, 5) + E(13, -8, 5);
+      s += `<path d="M-14 16 q-6 8 2 12 M14 16 q6 8 -2 12" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+      s += `<path d="M-8 6 Q-11 40 6 58 Q16 62 15 53 Q4 38 8 6 Z" fill="${f}" stroke="#87909a" stroke-width="1.5"/>`;
+      if (mood === 'worried') s += `<path d="M-20 -20 L-8 -16 M20 -20 L8 -16" stroke="#555" stroke-width="3" stroke-linecap="round"/>`;
+      break;
+    case 'owl':
+      s += `<polygon points="-34,-24 -40,-58 -12,-36" fill="#7d5a2c"/><polygon points="34,-24 40,-58 12,-36" fill="#7d5a2c"/>`;
+      s += circ(0, 0, 42, f) + circ(-16, -4, 17, '#f3e2c0') + circ(16, -4, 17, '#f3e2c0') + E(-16, -4, 7) + E(16, -4, 7);
+      s += `<circle cx="-16" cy="-4" r="18" fill="none" stroke="#222" stroke-width="3"/><circle cx="16" cy="-4" r="18" fill="none" stroke="#222" stroke-width="3"/><line x1="-2" y1="-6" x2="2" y2="-6" stroke="#222" stroke-width="3"/>`;
+      s += `<path d="M-6 12 L6 12 L0 24 Z" fill="#e8a33d"/>`;
+      break;
+    case 'fox':
+      s += `<polygon points="-36,-14 -30,-66 -6,-34" fill="${f}"/><polygon points="-30,-22 -28,-54 -14,-34" fill="#3b2a20"/>`;
+      s += `<polygon points="36,-14 30,-66 6,-34" fill="${f}"/><polygon points="30,-22 28,-54 14,-34" fill="#3b2a20"/>`;
+      s += circ(0, 0, 38, f) + `<path d="M-38 2 Q-20 36 0 32 Q20 36 38 2 Q20 18 0 14 Q-20 18 -38 2 Z" fill="#fff"/>`;
+      s += E(-14, -6, 5) + E(14, -6, 5) + circ(0, 16, 6, '#1b1b1b') + mouth(0, 25, 7, mood, t);
+      break;
+    case 'lion':
+      for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; s += circ(50 * Math.cos(a), 50 * Math.sin(a), 17, '#b5651d'); }
+      s += circ(0, 0, 52, '#b5651d') + circ(-28, -30, 10, f) + circ(28, -30, 10, f) + circ(0, 0, 38, f) + ell(0, 14, 20, 15, '#f5d79a');
+      s += E(-14, -8, 5) + E(14, -8, 5) + `<path d="M-7 6 L7 6 L0 14 Z" fill="#5a3a22"/>` + mouth(0, 22, 8, mood, t);
+      break;
+    case 'penguin':
+      s += circ(0, 0, 40, f) + circ(-13, 2, 19, '#fff') + circ(13, 2, 19, '#fff') + ell(0, 14, 22, 16, '#fff');
+      s += E(-12, -2, 5) + E(12, -2, 5) + `<path d="M-8 10 L8 10 L0 22 Z" fill="#f39c12"/>`;
+      s += circ(-25, 14, 5, '#f5a3b0', 'opacity=".7"') + circ(25, 14, 5, '#f5a3b0', 'opacity=".7"');
+      break;
+  }
+  return s;
+}
+function hat(color) {
+  const main = color === 'white' ? '#f4f6f8' : '#f2c12e', dark = color === 'white' ? '#c3ccd5' : '#d9a400';
+  return `<path d="M-40 -22 A40 38 0 0 1 40 -22 Z" fill="${main}" stroke="${dark}" stroke-width="2"/><rect x="-50" y="-27" width="100" height="10" rx="5" fill="${dark}"/><rect x="-5" y="-59" width="10" height="33" rx="4" fill="${dark}" opacity=".55"/>`;
+}
+function moodFx(mood, t, ph) {
+  if (mood === 'worried') { const d = (t * 1.2 + ph) % 1.5; return `<path d="M50 ${-24 + d * 10} q8 14 0 18 q-8 -4 0 -18z" fill="#7fc8f8" opacity="${1 - d / 1.5}"/>`; }
+  if (mood === 'alert') return txt(58, -46, '!', 48, '#e74c3c', 700, 'middle');
+  if (mood === 'question') return txt(60, -46, '?', 48, '#2f6fb5', 700, 'middle');
+  if (mood === 'tired') {
+    let s = ''; for (let i = 0; i < 3; i++) { const p = ((t * .6 + i / 3) % 1); s += txt(44 + p * 40, -40 - p * 60, 'z', 18 + p * 18, '#4a5568', 700, 'middle', `opacity="${Math.sin(p * Math.PI)}"`); }
+    return s;
+  }
+  return '';
+}
+function prop(name, t) {
+  switch (name) {
+    case 'wrench': return `<g transform="rotate(-25)"><rect x="-4" y="-46" width="8" height="48" rx="3" fill="#8a96a3"/><path d="M-13 -56 a13 13 0 1 0 26 0 l-7 0 l0 9 l-12 0 l0 -9 z" fill="#8a96a3"/></g>`;
+    case 'clipboard': return `<rect x="-4" y="-44" width="38" height="48" rx="4" fill="#9c6b3c"/><rect x="0" y="-38" width="30" height="38" fill="#fff"/><rect x="9" y="-48" width="12" height="8" rx="2" fill="#555"/><path d="M5 -28 h20 M5 -20 h20 M5 -12 h14" stroke="#9aa5b1" stroke-width="2.5"/>`;
+    case 'magnifier': return `<line x1="0" y1="0" x2="14" y2="-22" stroke="#4a3b2a" stroke-width="6" stroke-linecap="round"/><circle cx="24" cy="-38" r="17" fill="#cfe8ff" fill-opacity=".55" stroke="#4a4a4a" stroke-width="5"/>`;
+    case 'box': return `<rect x="-6" y="-34" width="44" height="34" rx="3" fill="#c8955a" stroke="#a87642"/><rect x="12" y="-34" width="8" height="34" fill="#e3c08f"/>`;
+    case 'tablet': return `<rect x="-2" y="-42" width="34" height="48" rx="5" fill="#1f2937"/><rect x="2" y="-38" width="26" height="38" fill="#5dade2"/><path d="M6 -10 l6 -8 l6 4 l6 -12" stroke="#fff" stroke-width="2.5" fill="none"/>`;
+    case 'sign': return `<rect x="-3" y="-32" width="6" height="36" fill="#666"/><path d="M0 -80 L27 -33 L-27 -33 Z" fill="#f2c12e" stroke="#222" stroke-width="3" stroke-linejoin="round"/>${txt(0, -40, '!', 28, '#222', 700, 'middle')}`;
+    case 'gear': return gear(14, -16, 15, t * 2, '#7f8c99');
+  }
+  return '';
+}
+function body(k, o) {
+  const c = C[k], blue = c.collar === 'blue', t = o.t;
+  const sw = o.walk ? Math.sin(t * 9 + o.ph) * 22 : 0;
+  const pants = blue ? '#2a5d96' : '#3a3f4a', shoe = blue ? '#222' : '#5a3a22';
+  const sleeve = blue ? '#2f6fb5' : c.blazer, hand = c.fur;
+  let s = '';
+  const leg = (x, a) => `<g transform="translate(${x},-70) rotate(${a})"><rect x="-9" y="0" width="18" height="66" rx="8" fill="${pants}"/><ellipse cx="3" cy="66" rx="14" ry="7" fill="${shoe}"/></g>`;
+  s += leg(-14, sw) + leg(14, -sw);
+  let armL = o.armL != null ? o.armL : (o.walk ? -sw * .8 : 8);
+  let armR = o.armR != null ? o.armR : (o.wave ? -150 + Math.sin(t * 10) * 20 : (o.walk ? sw * .8 : (o.prop ? -35 : -8)));
+  const arm = (x, a, p) => `<g transform="translate(${x},-140) rotate(${a})"><rect x="-8" y="-4" width="16" height="64" rx="8" fill="${sleeve}"/>${circ(0, 62, 9.5, hand)}${p ? `<g transform="translate(0,62) rotate(${-a})">${prop(p, t)}</g>` : ''}</g>`;
+  s += arm(-44, armL, null);
+  if (blue) {
+    s += `<rect x="-40" y="-152" width="80" height="92" rx="24" fill="#2f6fb5"/><rect x="-40" y="-128" width="80" height="8" fill="#d7f24a"/><rect x="-40" y="-102" width="80" height="8" fill="#d7f24a"/><rect x="-14" y="-90" width="28" height="18" rx="4" fill="#2a5d96"/>`;
+  } else {
+    s += `<rect x="-40" y="-152" width="80" height="92" rx="24" fill="#f7f7f7"/>`;
+    s += `<path d="M-40 -128 Q-40 -152 -16 -152 L-2 -112 L-2 -60 L-16 -60 Q-40 -60 -40 -84 Z" fill="${c.blazer}"/><path d="M40 -128 Q40 -152 16 -152 L2 -112 L2 -60 L16 -60 Q40 -60 40 -84 Z" fill="${c.blazer}"/>`;
+    s += `<path d="M-6 -150 L6 -150 L4 -138 L9 -96 L0 -84 L-9 -96 L-4 -138 Z" fill="${c.tie}"/><path d="M-14 -152 L-2 -140 L-8 -134 Z M14 -152 L2 -140 L8 -134 Z" fill="#fff" stroke="#ddd"/>`;
+  }
+  s += arm(44, armR, o.prop);
+  return s;
+}
+function char(k, x, y, s, o = {}) {
+  o = Object.assign({ t: 0, mood: 'happy' }, o);
+  if (o.ph == null) o.ph = k.length * 1.37;
+  const c = C[k];
+  const bob = o.jump ? -Math.abs(Math.sin(o.t * 5 + o.ph)) * 40 : (o.walk ? -Math.abs(Math.sin(o.t * 9 + o.ph)) * 5 : Math.sin(o.t * 2.6 + o.ph) * 2.2);
+  const showHat = (c.collar === 'blue' || c.hat) && !o.noHat;
+  const inner = body(k, o) + `<g transform="translate(0,-196)">${head(k, o.mood, o.t, o.ph)}${showHat ? hat(c.hat || 'yellow') : ''}${moodFx(o.mood, o.t, o.ph)}</g>`;
+  return `<g transform="translate(${x},${y + bob * s}) rotate(${o.rot || 0}) scale(${s})" opacity="${o.op == null ? 1 : o.op}">${inner}</g>`;
+}
+function headOnly(k, x, y, s, t, mood = 'happy') {
+  const c = C[k], ph = k.length * 1.37;
+  return `<g transform="translate(${x},${y}) scale(${s})">${head(k, mood, t, ph)}${(c.collar === 'blue' || c.hat) ? hat(c.hat || 'yellow') : ''}</g>`;
+}
+
+/* ---------- scenery ---------- */
+function gear(cx, cy, r, ang, fill = '#95a5a6') {
+  let s = `<g transform="translate(${cx},${cy}) rotate(${ang * 57.3})">`;
+  for (let i = 0; i < 8; i++) s += `<rect x="${-r * .22}" y="${-r * 1.3}" width="${r * .44}" height="${r * .5}" rx="2" fill="${fill}" transform="rotate(${i * 45})"/>`;
+  return s + circ(0, 0, r, fill) + circ(0, 0, r * .4, '#2c3e50') + '</g>';
+}
+function factory(t, o = {}) {
+  const night = o.night;
+  let s = `<rect width="${W}" height="${H}" fill="${night ? '#b8c2cc' : '#dfe7ee'}"/>`;
+  for (let i = 0; i < 6; i++) {
+    const x = 50 + i * 205;
+    s += `<rect x="${x}" y="48" width="160" height="112" fill="${night ? '#1d2b4f' : '#bfe3f7'}" stroke="#9fb3c4" stroke-width="6"/><path d="M${x + 80} 48 v112 M${x} 104 h160" stroke="#9fb3c4" stroke-width="4"/>`;
+    if (night) s += circ(x + 40, 76, 2, '#fff') + circ(x + 120, 92, 2, '#fff') + circ(x + 100, 130, 1.5, '#fff');
+  }
+  if (night) s += circ(470, 82, 18, '#f7f3c6') + circ(478, 76, 16, '#1d2b4f');
+  s += `<rect x="0" y="0" width="${W}" height="24" fill="#7f8c99"/><rect x="0" y="380" width="${W}" height="90" fill="${night ? '#a5b0bb' : '#c9d3dc'}"/>`;
+  s += `<rect x="0" y="470" width="${W}" height="250" fill="${night ? '#8e98a2' : '#a7b1ba'}"/><rect x="0" y="488" width="${W}" height="8" fill="#f2c12e"/>`;
+  for (let i = 0; i < 14; i++) s += `<rect x="${i * 100 + 20}" y="660" width="50" height="6" fill="#f2c12e" opacity=".7"/>`;
+  if (night) s += `<rect width="${W}" height="${H}" fill="#0b1630" opacity=".18"/>`;
+  return s;
+}
+function office(x0 = 0, w = W) {
+  let s = `<rect x="${x0}" y="0" width="${w}" height="${H}" fill="#f1e9dc"/>`;
+  for (let x = x0 + 60; x + 230 < x0 + w; x += 300) {
+    s += `<rect x="${x}" y="70" width="230" height="150" fill="#cde8f6" stroke="#b39b7a" stroke-width="8"/><path d="M${x + 20} 220 v-50 h40 v50 M${x + 80} 220 v-80 h50 v80 M${x + 150} 220 v-40 h60 v40" fill="#9fb3c4"/>`;
+  }
+  s += `<rect x="${x0}" y="470" width="${w}" height="250" fill="#c9b79c"/><rect x="${x0}" y="462" width="${w}" height="10" fill="#a8916f"/>`;
+  return s;
+}
+function conveyor(t, x0, x1, y, o = {}) {
+  let s = `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="20" rx="10" fill="#3b4249"/>`;
+  for (let x = x0 + 14; x < x1 - 8; x += 36) s += gear(x, y + 10, 6, (o.stop ? 0 : t * 6), '#6c7a86');
+  for (let x = x0 + 30; x < x1; x += 160) s += `<rect x="${x}" y="${y + 20}" width="12" height="${(o.floor || 600) - y - 20}" fill="#5a6570"/>`;
+  const sp = o.speed == null ? 80 : o.speed, gap = o.gap || 150, n = Math.ceil((x1 - x0) / gap) + 1;
+  for (let i = 0; i < n; i++) {
+    const idx = Math.floor((t * sp) / gap) - i;
+    const bx = x0 + ((t * sp) % gap) + i * gap - 20;
+    if (bx < x0 - 10 || bx > x1 - 46) continue;
+    const bad = o.defects && ((idx % 3) + 3) % 3 === 1;
+    s += `<rect x="${bx}" y="${y - 38}" width="46" height="38" rx="3" fill="${bad ? '#e57373' : '#c8955a'}" stroke="${bad ? '#c0392b' : '#a87642'}" stroke-width="2"/>`;
+    s += bad ? `<path d="M${bx + 12} ${y - 30} l22 22 M${bx + 34} ${y - 30} l-22 22" stroke="#fff" stroke-width="5" stroke-linecap="round"/>` : `<rect x="${bx + 19}" y="${y - 38}" width="8" height="38" fill="#e3c08f"/>`;
+  }
+  return s;
+}
+function machine(x, y, t, broken) {
+  let s = `<rect x="${x - 100}" y="${y - 190}" width="200" height="190" rx="12" fill="#5d7389"/><rect x="${x - 100}" y="${y - 22}" width="200" height="22" fill="#4a5d70"/>`;
+  s += `<rect x="${x - 80}" y="${y - 170}" width="100" height="56" rx="6" fill="#1f2a33"/>`;
+  s += txt(x - 30, y - 135, broken ? 'ARIZA' : 'ÇALIŞIYOR', broken ? 18 : 13, broken ? '#ff6b6b' : '#5ee38b', 700, 'middle', broken && Math.floor(t * 3) % 2 ? 'opacity=".3"' : '');
+  s += gear(x + 50, y - 140, 22, broken ? 0.3 : t * 2.5, '#95a5a6') + gear(x - 30, y - 70, 30, broken ? 0.1 : -t * 1.9, '#7f8c99') + gear(x + 46, y - 70, 18, broken ? 0.5 : t * 3.2, '#95a5a6');
+  const on = broken ? Math.floor(t * 4) % 2 === 0 : true;
+  s += `<rect x="${x - 10}" y="${y - 214}" width="20" height="24" fill="#4a5d70"/>` + circ(x, y - 222, 13, broken ? (on ? '#ff3b30' : '#7a1c18') : '#2ecc71');
+  if (broken) {
+    for (let i = 0; i < 5; i++) {
+      const p = ((t * .5 + i / 5) % 1);
+      s += circ(x + 70 + Math.sin(p * 6 + i) * 14, y - 200 - p * 160, 14 + p * 26, '#6b7280', `opacity="${.55 * (1 - p)}"`);
+    }
+  }
+  return s;
+}
+function rack(x, y, empty) {
+  let s = '';
+  for (let i = 0; i < 4; i++) s += `<rect x="${x - 130}" y="${y - 10 - i * 80}" width="260" height="10" fill="#e67e22"/>`;
+  s += `<rect x="${x - 135}" y="${y - 260}" width="10" height="260" fill="#2f6fb5"/><rect x="${x + 125}" y="${y - 260}" width="10" height="260" fill="#2f6fb5"/>`;
+  if (!empty) for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) s += `<rect x="${x - 115 + j * 60}" y="${y - 60 - i * 80}" width="50" height="50" fill="#c8955a" stroke="#a87642"/>`;
+  else s += `<path d="M${x - 100} ${y - 104} h60 M${x + 20} ${y - 184} h70" stroke="#9aa5b1" stroke-width="3" stroke-dasharray="6 6"/>`;
+  return s;
+}
+function pallet(x, y) {
+  return `<rect x="${x - 60}" y="${y - 18}" width="120" height="8" fill="#b07d4a"/><rect x="${x - 60}" y="${y - 6}" width="120" height="6" fill="#b07d4a"/><rect x="${x - 56}" y="${y - 10}" width="14" height="10" fill="#8b5e34"/><rect x="${x - 7}" y="${y - 10}" width="14" height="10" fill="#8b5e34"/><rect x="${x + 42}" y="${y - 10}" width="14" height="10" fill="#8b5e34"/>`;
+}
+function clock(x, y, r, t) {
+  const m = t * 4, h = t * 4 / 12;
+  return circ(x, y, r + 8, '#34495e') + circ(x, y, r, '#fff') +
+    [...Array(12)].map((_, i) => `<rect x="${x - 2}" y="${y - r + 6}" width="4" height="10" fill="#34495e" transform="rotate(${i * 30} ${x} ${y})"/>`).join('') +
+    `<line x1="${x}" y1="${y}" x2="${x + Math.sin(h) * r * .5}" y2="${y - Math.cos(h) * r * .5}" stroke="#2c3e50" stroke-width="7" stroke-linecap="round"/>` +
+    `<line x1="${x}" y1="${y}" x2="${x + Math.sin(m) * r * .8}" y2="${y - Math.cos(m) * r * .8}" stroke="#e74c3c" stroke-width="4" stroke-linecap="round"/>` + circ(x, y, 5, '#2c3e50');
+}
+function bubble(x, y, w, h, text, tailX, op = 1, size = 22, n = 30) {
+  return `<g opacity="${op}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="#fff" stroke="#334155" stroke-width="3"/><path d="M${tailX - 14} ${y + h - 2} L${tailX} ${y + h + 26} L${tailX + 16} ${y + h - 2} Z" fill="#fff" stroke="#334155" stroke-width="3" stroke-linejoin="round"/><rect x="${tailX - 12}" y="${y + h - 5}" width="26" height="6" fill="#fff"/>${mtext(x + w / 2, y + h / 2 + size * .35 - (wrap(text, n).length - 1) * size * .6, text, size, '#1f2937', 700, 'middle', n, size * 1.2)}</g>`;
+}
+function chip(x, y, text, bg, fg = '#fff', size = 20, op = 1) {
+  const w = [...text].reduce((a, ch) => a + (ch !== ch.toLowerCase() || /[0-9]/.test(ch) ? .74 : .6), 0) * size + 32;
+  return { svg: `<g opacity="${op}"><rect x="${x}" y="${y}" width="${w}" height="${size + 22}" rx="${(size + 22) / 2}" fill="${bg}"/>${txt(x + w / 2, y + size + 5, text, size, fg, 700, 'middle')}</g>`, w };
+}
+function header(lt, label, bg, fg, title) {
+  const a = ease(lt / .6), c = chip(40, 30, label, bg, fg, 22, a);
+  const tw = title ? title.length * 19.5 + 28 : 0;
+  return (title ? `<rect x="${40 + c.w + 6}" y="28" width="${tw}" height="46" rx="12" fill="#fff" opacity="${a * .82}"/>` : '') + c.svg + (title ? txt(40 + c.w + 18, 61, title, 32, '#1f2937', 700, 'start', `opacity="${a}"`) : '');
+}
+function effects(lt, items, start = 1.2) {
+  let s = '', x = 40;
+  const eo = ease((lt - start + .4) / .4);
+  s += `<rect x="${x - 8}" y="100" width="88" height="42" rx="21" fill="#fff" opacity="${eo * .85}"/>` + txt(x + 4, 128, 'Etkisi:', 20, '#7f1d1d', 700, 'start', `opacity="${eo}"`);
+  x += 86;
+  items.forEach((it, i) => { const c = chip(x, 100, it, '#fde2e1', '#9b1c1c', 18, ease((lt - start - i * .7) / .5)); s += c.svg; x += c.w + 12; });
+  return s;
+}
+function card(cx, y, k, p, accent) {
+  const c = C[k];
+  return `<g opacity="${p}" transform="translate(0,${(1 - p) * 20})"><rect x="${cx - 145}" y="${y}" width="290" height="120" rx="14" fill="#fff" stroke="#e2e8f0"/><rect x="${cx - 145}" y="${y}" width="290" height="8" rx="4" fill="${accent}"/>` +
+    txt(cx, y + 36, c.name, 21, '#1f2937', 700, 'middle') + mtext(cx, y + 60, c.role, c.role.length > 26 ? 14 : 16, accent, 700, 'middle', 34, 17) +
+    mtext(cx, y + (c.role.length > 34 ? 98 : 86), c.desc, 14.5, '#4b5563', 400, 'middle', 34, 18) + `</g>`;
+}
+function panel(x, y, w, h) { return `<rect x="${x + 4}" y="${y + 6}" width="${w}" height="${h}" rx="18" fill="#0f172a" opacity=".12"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="#fff"/>`; }
+
+/* ---------- scenes ---------- */
+const BLUE = '#2f6fb5', SLATE = '#475569', RED = '#c0392b', GREEN = '#2e9e5b';
+const scenes = [
+  { dur: 7, cap: 'Bir fabrikada iki tür çalışan omuz omuza çalışır: mavi yaka ve beyaz yaka. Hadi hayvan dostlarımızla tanışalım!',
+    draw(t) {
+      let s = factory(t) + conveyor(t, 0, W, 440, { speed: 90 }) + `<rect width="${W}" height="${H}" fill="#0f172a" opacity=".55"/>`;
+      s += txt(W / 2, 170, 'Fabrikada Kim Ne Yapar?', 62, '#fff', 700, 'middle', `opacity="${ease(t / .8)}"`);
+      s += txt(W / 2, 222, 'Mavi yaka ve beyaz yaka çalışanlar — ve üretim alanının sorunları', 24, '#cbd5e1', 400, 'middle', `opacity="${ease((t - .5) / .8)}"`);
+      const ks = ['beaver', 'ant', 'bear', 'elephant', 'owl', 'fox', 'penguin', 'lion'];
+      ks.forEach((k, i) => {
+        const p = back((t - 1 - i * .25) / .6), x = 150 + i * 140, y = 390 - Math.abs(Math.sin(t * 3 + i)) * 8;
+        if (p > 0) s += `<g opacity="${clamp(p)}">${headOnly(k, x, y + (1 - p) * 40, .9, t)}${chip(x - 48, 452, i < 4 ? 'mavi yaka' : 'beyaz yaka', i < 4 ? BLUE : '#e2e8f0', i < 4 ? '#fff' : '#1f2937', 15).svg}</g>`;
+      });
+      return s;
+    } },
+  { dur: 18, cap: 'Mavi yaka: üretimi sahada, elleriyle yapan çalışanlardır. Vardiyalı çalışır; baret, yelek ve iş ayakkabısı gibi koruyucu donanım kullanırlar.',
+    draw(t) {
+      let s = factory(t) + conveyor(t, 0, W, 300, { speed: 60, floor: 380 }) + header(t, 'MAVİ YAKA', BLUE, '#fff', 'Üretimi sahada yapanlar');
+      const cast = [['beaver', null], ['ant', 'gear'], ['bear', 'wrench'], ['elephant', 'box']];
+      cast.forEach(([k, pr], i) => {
+        const st = .8 + i * 3.3, p = clamp((t - st) / .7), cx = 160 + i * 320;
+        if (p <= 0) return;
+        s += char(k, cx, 470 + (1 - back(p)) * 60, .8, { t, prop: pr, op: p, wave: t - st > .4 && t - st < 2 });
+        s += card(cx, 492, k, ease((t - st - .3) / .6), BLUE);
+      });
+      return s;
+    } },
+  { dur: 18, cap: 'Beyaz yaka: üretimi planlayan, ölçen, yöneten ve destekleyen çalışanlardır. Çoğu masa başında çalışır ama kararları sahayı doğrudan etkiler.',
+    draw(t) {
+      let s = office() + header(t, 'BEYAZ YAKA', '#e2e8f0', '#1f2937', 'Planlayan, ölçen, yönetenler');
+      const cast = [['owl', 'clipboard'], ['fox', 'magnifier'], ['penguin', 'sign'], ['lion', 'tablet']];
+      cast.forEach(([k, pr], i) => {
+        const st = .8 + i * 3.3, p = clamp((t - st) / .7), cx = 160 + i * 320;
+        if (p <= 0) return;
+        s += char(k, cx, 470 + (1 - back(p)) * 60, .8, { t, prop: pr, op: p, wave: t - st > .4 && t - st < 2 && !pr });
+        s += card(cx, 492, k, ease((t - st - .3) / .6), SLATE);
+      });
+      return s;
+    } },
+  { dur: 11, cap: 'Beyaz yaka planlar ve ölçer, mavi yaka üretir ve taşır. Hepsi aynı zincirin halkalarıdır: bir halka koparsa tüm hat durur.',
+    draw(t) {
+      let s = `<rect width="${W}" height="${H}" fill="#eef2f6"/>` + header(t, 'BİRLİKTE NASIL ÇALIŞIRLAR?', '#1f2937', '#fff');
+      const steps = [['Sipariş', ['lion'], 0], ['Planlama', ['owl'], 0], ['Malzeme', ['elephant'], 1], ['Üretim', ['beaver', 'ant'], 1], ['Kalite', ['fox'], 0]];
+      const bx = i => 86 + i * 232, broken = t > 6.2;
+      steps.forEach(([name, ks, blue], i) => {
+        const p = back((t - .3 - i * .35) / .5), x = bx(i);
+        s += `<g opacity="${clamp(p)}" transform="translate(${x + 90},${265}) scale(${.6 + .4 * clamp(p)}) translate(${-x - 90},${-265})">`;
+        s += panel(x, 190, 180, 160) + `<rect x="${x}" y="190" width="180" height="160" rx="18" fill="none" stroke="${blue ? BLUE : '#94a3b8'}" stroke-width="4"/>`;
+        ks.forEach((k, j) => s += headOnly(k, x + 90 + (ks.length > 1 ? (j - .5) * 70 : 0), 238, ks.length > 1 ? .5 : .58, t));
+        s += txt(x + 90, 310, name, 24, '#1f2937', 700, 'middle') + txt(x + 90, 336, blue ? 'mavi yaka' : 'beyaz yaka', 16, blue ? BLUE : SLATE, 700, 'middle') + '</g>';
+        if (i < 4) {
+          const bad = broken && i === 2, ax = x + 186, col = bad ? '#e74c3c' : '#94a3b8';
+          s += `<g opacity="${ease((t - .6 - i * .35) / .4)}"><line x1="${ax}" y1="270" x2="${ax + 36}" y2="270" stroke="${col}" stroke-width="5" ${bad ? 'stroke-dasharray="6 5"' : ''}/><path d="M${ax + 34} 260 L${ax + 44} 270 L${ax + 34} 280 Z" fill="${col}"/></g>`;
+          if (bad) s += circ(ax + 20, 270, 17, '#e74c3c') + txt(ax + 20, 278, '✕', 22, '#fff', 700, 'middle');
+        }
+      });
+      // product token
+      const pos = broken ? 2 + Math.sin(t * 25) * .03 : clamp((t - 2.2) / 3.2) * 4;
+      const tx = bx(0) + 90 + pos * 232;
+      if (t > 2.2) s += `<rect x="${tx - 16}" y="${broken ? 362 : 362}" width="32" height="26" rx="3" fill="#c8955a" stroke="#a87642" stroke-width="2"/>`;
+      s += `<g opacity="${ease((t - 2) / .6)}">${panel(86, 420, 1108, 76)}${headOnly('bear', 140, 458, .42, t)}${headOnly('penguin', 200, 458, .42, t)}` +
+        txt(240, 466, 'Destek: Bakım (Ayı Bora, mavi yaka) + İş güvenliği (Penguen Pelin, beyaz yaka)', 20, '#1f2937', 700) + '</g>';
+      if (broken) s += txt(W / 2, 560, 'Malzeme gelmezse üretim durur → kalite ve sevkiyat da bekler!', 26, '#c0392b', 700, 'middle', `opacity="${ease((t - 6.4) / .5)}"`);
+      return s;
+    } },
+  { dur: 8.5, cap: 'Önleyici bakım ertelenince makine en yoğun anda durur. Operatör bekler, hat boşa çalışır, siparişler gecikir.',
+    draw(t) {
+      let s = factory(t) + machine(640, 600, t, true) + header(t, 'SORUN 1/6', RED, '#fff', 'Plansız makine arızası') + effects(t, ['Hat duruşu', 'Sipariş gecikmesi', 'Fazla mesai baskısı']);
+      s += char('beaver', 380, 600, .85, { t, mood: 'worried', armR: -60 + Math.sin(t * 6) * 8 });
+      const p = ease(t / 3), bx = lerp(1380, 900, p);
+      s += char('bear', bx, 600, .85, { t, walk: p < 1, mood: p < 1 ? 'happy' : 'alert', prop: 'wrench', armR: p < 1 ? null : -70 + Math.sin(t * 8) * 25 });
+      return s;
+    } },
+  { dur: 8.5, cap: 'Planlama ile depo farklı verilerle çalışınca malzeme hatta zamanında gelmez. Plan kâğıt üzerinde kalır, operatör boş bekler.',
+    draw(t) {
+      let s = factory(t) + rack(1050, 600, true) + header(t, 'SORUN 2/6', RED, '#fff', 'Malzeme eksikliği') + effects(t, ['Operatör boş bekler', 'Acil sipariş maliyeti', 'Plan sapması']);
+      s += `<g opacity="${ease((t - .8) / .5)}"><rect x="985" y="300" width="130" height="44" rx="8" fill="#c0392b"/>${txt(1050, 330, 'STOK: 0', 22, '#fff', 700, 'middle')}</g>`;
+      s += pallet(820, 600) + char('elephant', 700, 600, .85, { t, mood: 'worried', armR: -40, armL: 40 });
+      s += char('owl', 200, 600, .85, { t, prop: 'clipboard' }) + bubble(30, 170, 400, 84, 'Plana göre bugün 500 parça!', 200, ease((t - 1.5) / .5));
+      s += char('beaver', 450, 600, .85, { t, mood: 'question' }) + bubble(450, 210, 230, 64, 'Malzeme nerede?', 470, ease((t - 3.5) / .5), 21);
+      return s;
+    } },
+  { dur: 8.5, cap: 'Hatalı parça hattın sonunda fark edilirse tüm parti hurdaya gider. Hata kaynağında, ilk istasyonda yakalanmalıdır.',
+    draw(t) {
+      let s = factory(t) + conveyor(t, 40, 1100, 470, { speed: 110, gap: 140, defects: true }) + header(t, 'SORUN 3/6', RED, '#fff', 'Kalite hatası ve hurda') + effects(t, ['Hurda maliyeti', 'Yeniden işleme', 'Müşteri şikâyeti']);
+      const n = Math.min(9, Math.floor(t * 1.1));
+      s += `<rect x="1120" y="520" width="140" height="90" rx="6" fill="#7f1d1d"/>${txt(1190, 575, 'HURDA', 22, '#fff', 700, 'middle')}`;
+      for (let i = 0; i < n; i++) s += `<rect x="${1128 + (i % 3) * 42}" y="${500 - Math.floor(i / 3) * 26}" width="38" height="24" rx="2" fill="#e57373" stroke="#c0392b"/>`;
+      s += char('fox', 300, 610, .85, { t, mood: 'alert', prop: 'magnifier', armR: -55 + Math.sin(t * 2) * 10 });
+      s += char('ant', 760, 610, .85, { t, mood: 'worried', prop: 'gear' });
+      return s;
+    } },
+  { dur: 8.5, cap: 'Ofisteki hedefler sahanın gerçek kapasitesiyle konuşmazsa ulaşılamaz planlar çıkar. Saha dinlenmediğini, ofis engellendiğini hisseder.',
+    draw(t) {
+      let s = office(0, 630) + `<g clip-path="url(#rclip)">${factory(t)}</g><defs><clipPath id="rclip"><rect x="650" y="0" width="630" height="720"/></clipPath></defs>`;
+      s += `<rect x="630" y="0" width="20" height="${H}" fill="#7b8794"/>`;
+      s += header(t, 'SORUN 4/6', RED, '#fff', 'İletişim kopukluğu') + effects(t, ['Ulaşılamaz hedefler', 'Güven kaybı', 'Motivasyon düşüşü']);
+      s += char('lion', 300, 600, .85, { t, prop: 'tablet' }) + bubble(70, 180, 470, 84, 'Bu hafta hedef: 1000 adet!', 300, ease((t - 1) / .5), 24);
+      s += char('beaver', 980, 600, .85, { t, mood: 'worried' }) + bubble(730, 180, 480, 84, 'Makine en fazla 600 adet çıkarır…', 960, ease((t - 2.5) / .5), 22, 34);
+      const p = ease((t - 4) / .5);
+      s += `<g opacity="${p}"><line x1="540" y1="222" x2="730" y2="222" stroke="#e74c3c" stroke-width="4" stroke-dasharray="8 7"/>${circ(640, 222, 24, '#e74c3c')}${txt(640, 231, '✕', 26, '#fff', 700, 'middle')}</g>`;
+      return s;
+    } },
+  { dur: 8.5, cap: 'Kaygan zemin, takılmayan baret, raporlanmayan ramak kala olaylar… Küçük ihmaller büyük kazaların habercisidir.',
+    draw(t) {
+      let s = factory(t) + header(t, 'SORUN 5/6', RED, '#fff', 'İş güvenliği riski') + effects(t, ['Ramak kala olay', 'İş kazası', 'Yasal yaptırım']);
+      s += ell(560, 604, 120, 20, '#1f2a33', 'opacity=".85"') + ell(530, 600, 50, 6, '#5d7389', 'opacity=".6"');
+      const rot = -16 + Math.sin(t * 5) * 9, rad = rot * Math.PI / 180, sc = .85, hh = 196 * sc;
+      s += char('ant', 560, 600, sc, { t, mood: 'alert', noHat: true, rot, armR: -125 + Math.sin(t * 9) * 15, armL: 125 - Math.sin(t * 9) * 15 });
+      const hx = 560 + hh * Math.sin(rad), hy = 600 - hh * Math.cos(rad), pz = ease((t - 2) / .5);
+      s += `<g opacity="${pz}"><circle cx="${hx}" cy="${hy}" r="${54}" fill="none" stroke="#e74c3c" stroke-width="5" stroke-dasharray="10 8"/>${chip(hx - 250, hy - 30, 'Baret yok!', '#e74c3c', '#fff', 20).svg}</g>`;
+      s += char('penguin', 950, 600, .85, { t, mood: 'alert', prop: 'sign', armR: -60 }) + bubble(790, 200, 400, 84, 'Ramak kala! Hemen bildirelim.', 950, ease((t - 3.5) / .5), 22);
+      return s;
+    } },
+  { dur: 8.5, cap: 'Sürekli fazla mesai ve uzun vardiyalar dikkati düşürür. Yorgun çalışan daha çok hata yapar, deneyimli personel işten ayrılır.',
+    draw(t) {
+      let s = factory(t, { night: true }) + header(t, 'SORUN 6/6', RED, '#fff', 'Yorgunluk ve fazla mesai') + effects(t, ['Dikkat dağınıklığı', 'Hata oranı artışı', 'İşten ayrılmalar']);
+      s += clock(640, 285, 62, t) + chip(548, 362, 'Vardiya: 12. saat', '#1f2937', '#fff', 18).svg;
+      s += char('bear', 360, 600, .85, { t, mood: 'tired', armL: 4, armR: -4 }) + char('beaver', 920, 600, .85, { t, mood: 'tired', armL: 4, armR: -4, ph: 1 });
+      return s;
+    } },
+  { dur: 16, cap: 'Beyaz yaka sahaya iner, mavi yaka söz hakkı alır. Sorunları birlikte gören ve birlikte çözen ekipler daha güvenli ve verimli çalışır.',
+    draw(t) {
+      let s = factory(t) + `<rect width="${W}" height="${H}" fill="#fff" opacity=".4"/>` + header(t, 'ÇÖZÜMLER', GREEN, '#fff', 'Birlikte çalışan fabrika');
+      s += panel(150, 96, 980, 340);
+      const items = [['Vardiya başında 10 dakikalık ortak toplantı', 'Herkes'], ['Önleyici bakım planı', 'Ayı + Baykuş'], ['Anlık stok ve üretim takibi', 'Fil + Baykuş'],
+        ['Hatayı kaynağında yakala, 5 Neden analizi', 'Tilki + Karınca'], ['Ramak kala bildirimi ve KKD denetimi', 'Penguen + herkes'], ['Adil vardiya planı ve düzenli molalar', 'Aslan + Kunduz']];
+      items.forEach(([a, b], i) => {
+        const p = ease((t - 1 - i * 1.7) / .5), y = 140 + i * 50;
+        s += `<g opacity="${p}" transform="translate(${(1 - p) * 30},0)">${circ(200, y - 8, 15, GREEN)}<path d="M192 ${y - 8} l6 6 l11 -12" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` +
+          txt(232, y, a, 22, '#1f2937', 700) + txt(1100, y, b, 17, '#64748b', 700, 'end') + '</g>';
+      });
+      const ks = ['beaver', 'ant', 'bear', 'elephant', 'owl', 'fox', 'penguin', 'lion'], done = t > 12;
+      ks.forEach((k, i) => s += char(k, 110 + i * 151, 618, .55, { t, wave: done && i % 2 === 0, jump: done && i % 2 === 1 }));
+      return s;
+    } },
+  { dur: 6.5, cap: '',
+    draw(t) {
+      let s = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0f766e"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/>`;
+      s += txt(W / 2, 150, 'Güçlü fabrika =', 44, '#fff', 700, 'middle', `opacity="${ease(t / .6)}"`);
+      s += txt(W / 2, 212, 'Mavi yaka + Beyaz yaka', 52, '#fde68a', 700, 'middle', `opacity="${ease((t - .4) / .6)}"`);
+      const ks = ['beaver', 'ant', 'bear', 'elephant', 'owl', 'fox', 'penguin', 'lion'];
+      ks.forEach((k, i) => s += char(k, 150 + i * 140, 560, .6, { t, jump: t > 1, wave: i % 3 === 0 }));
+      s += txt(W / 2, 650, 'Teşekkürler!', 38, '#fff', 700, 'middle', `opacity="${ease((t - 2) / .6)}"`);
+      return s;
+    } },
+];
+let acc = 0; for (const sc of scenes) { sc.start = acc; acc += sc.dur; }
+window.TOTAL = acc;
+
+function captionBar(text, lt, dur) {
+  if (!text) return '';
+  const op = ease((lt - .3) / .5) * (1 - ease((lt - dur + .4) / .3));
+  const lines = wrap(text, 78);
+  const h = 30 + lines.length * 32, y = H - h;
+  return `<g opacity="${op}"><rect x="0" y="${y}" width="${W}" height="${h}" fill="#0f172a" opacity=".86"/>` +
+    lines.map((l, i) => txt(W / 2, y + 40 + i * 32, l, 25, '#fff', 400, 'middle')).join('') + '</g>';
+}
+window.render = function (t) {
+  let sc = scenes.find(s => t >= s.start && t < s.start + s.dur) || scenes[scenes.length - 1];
+  const lt = t - sc.start;
+  const fade = Math.max(0, 1 - lt / .35, 1 - (sc.dur - lt) / .35);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${sc.draw(lt)}${captionBar(sc.cap, lt, sc.dur)}<rect width="${W}" height="${H}" fill="#000" opacity="${clamp(fade)}"/></svg>`;
+  document.getElementById('stage').innerHTML = svg;
+};
+window.render(0);
+</script></body></html>
